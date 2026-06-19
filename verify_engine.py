@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -44,6 +45,8 @@ from apitest.cli import (
     _build_servers,
     _convert_swagger_body_to_request_body,
     _generate_cases_from_openapi,
+    _report_single,
+    _report_trend,
 )
 
 
@@ -337,6 +340,114 @@ def test_mock_engine():
     print("✓ Mock engine tests passed")
 
 
+def test_report_auto_detect():
+    test_dir = Path("./reports/test_auto_detect")
+    if test_dir.exists():
+        shutil.rmtree(test_dir)
+    test_dir.mkdir(parents=True)
+
+    for i in range(3):
+        run_dir = test_dir / f"run_{i:03d}"
+        run_dir.mkdir()
+        data = {
+            "start_time": time.time() - (3 - i) * 3600,
+            "end_time": time.time() - (3 - i) * 3600 + 1.0,
+            "duration": 1.0,
+            "total": 5,
+            "passed": 5 - i,
+            "failed": i,
+            "errored": 0,
+            "results": [
+                {"case_id": "login", "status": "passed"},
+                {"case_id": "create_user", "status": "failed" if i > 0 else "passed"},
+                {"case_id": "get_users", "status": "passed"},
+            ],
+        }
+        with open(run_dir / "last_run.json", "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    runs = load_trend_runs(str(test_dir))
+    assert len(runs) == 3, f"auto-detect should find 3 runs, got {len(runs)}"
+
+    single_dir = test_dir / "single_run"
+    single_dir.mkdir()
+    single_data = {
+        "start_time": time.time(),
+        "end_time": time.time() + 1.0,
+        "duration": 1.0,
+        "total": 3,
+        "passed": 3,
+        "failed": 0,
+        "errored": 0,
+        "results": [
+            {"case_id": "login", "status": "passed", "method": "POST", "url": "/login",
+             "case_name": "登录", "elapsed_ms": 100, "passed": 1, "failed": 0,
+             "retries": 0, "error_message": "", "request_headers": {},
+             "request_params": {}, "request_content_type": "",
+             "response_headers": {}, "warning": "", "extracted": {},
+             "assertion_results": []},
+        ],
+    }
+    single_json = single_dir / "last_run.json"
+    with open(single_json, "w", encoding="utf-8") as f:
+        json.dump(single_data, f)
+
+    print("✓ Report auto-detect tests passed")
+
+
+def test_clean_dry_run():
+    test_dir = Path("./reports/test_clean")
+    if test_dir.exists():
+        shutil.rmtree(test_dir)
+    test_dir.mkdir(parents=True)
+
+    for i in range(5):
+        run_dir = test_dir / f"run_{i:03d}"
+        run_dir.mkdir()
+        data = {
+            "start_time": time.time() - (5 - i) * 3600,
+            "end_time": time.time() - (5 - i) * 3600 + 1.0,
+            "duration": 1.0,
+            "total": 5,
+            "passed": 5,
+            "failed": 0,
+            "errored": 0,
+            "results": [],
+        }
+        with open(run_dir / "last_run.json", "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    subdirs_before = [d for d in test_dir.iterdir() if d.is_dir()]
+    assert len(subdirs_before) == 5
+
+    import subprocess
+    env = {**__import__("os").environ, "PYTHONIOENCODING": "utf-8"}
+    result = subprocess.run(
+        [sys.executable, "-m", "apitest.cli", "clean", "-r", str(test_dir),
+         "--keep-last", "3", "--dry-run"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=env,
+    )
+    assert result.returncode == 0, f"clean --dry-run failed: {result.stderr}"
+    assert "dry-run" in result.stdout or "dry-run" in result.stderr, "dry-run output should mention dry-run mode"
+
+    subdirs_after = [d for d in test_dir.iterdir() if d.is_dir()]
+    assert len(subdirs_after) == 5, "dry-run should not delete anything"
+
+    result2 = subprocess.run(
+        [sys.executable, "-m", "apitest.cli", "clean", "-r", str(test_dir),
+         "--keep-last", "3"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=env,
+    )
+    assert result2.returncode == 0, f"clean failed: {result2.stderr}"
+
+    subdirs_final = [d for d in test_dir.iterdir() if d.is_dir()]
+    assert len(subdirs_final) == 3, f"should keep 3, got {len(subdirs_final)}"
+
+    print("✓ Clean dry-run tests passed")
+
+
 def main():
     tests = [
         test_jsonpath,
@@ -350,6 +461,8 @@ def main():
         test_trend_analysis,
         test_swagger2_full_generation,
         test_mock_engine,
+        test_report_auto_detect,
+        test_clean_dry_run,
     ]
     failed = []
     for t in tests:

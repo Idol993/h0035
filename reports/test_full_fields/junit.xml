@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<testsuite name="apitest" tests="2" failures="1" errors="1" skipped="0" time="2.500" timestamp="2026-06-20T01:06:05.434752">
+<testsuite name="apitest" tests="2" failures="1" errors="1" skipped="0" time="2.500" timestamp="2026-06-20T01:16:34.725027">
   <testcase classname="1" name="创建用户" time="0.065">
     <failure type="AssertionError" message="POST /api/users -&gt; 400">请求: POST /api/users
 状态码: 400

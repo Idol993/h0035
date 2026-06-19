@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from rich.progress import (
     TextColumn,
     TimeElapsedColumn,
 )
+from rich.table import Table
 from rich.text import Text
 
 from .engine import (
@@ -41,9 +43,24 @@ from .engine import (
     load_env,
     save_run_result,
 )
-from .reporter import archive_path, generate_reports, generate_trend_reports, load_trend_runs, print_console_table
+from .reporter import (
+    archive_path,
+    generate_reports,
+    generate_trend_reports,
+    load_trend_runs,
+    print_console_table,
+)
 
-console = Console()
+import io as _io
+
+def _make_console() -> Console:
+    try:
+        f = _io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace", line_buffering=True)
+        return Console(force_terminal=True, file=f)
+    except Exception:
+        return Console()
+
+console = _make_console()
 
 
 def _slug(s: str) -> str:
@@ -710,6 +727,7 @@ async def _run_async(
         )
         failed_cases = [r for r in stats.results if r.status == "failed"]
         errored_cases = [r for r in stats.results if r.status == "error"]
+        regressed_cases = [r for r in stats.results if r.compared_status == "regressed"]
         if failed_cases:
             console.print()
             console.print("[bold red]失败用例 (断言不通过):[/bold red]")
@@ -725,6 +743,11 @@ async def _run_async(
                 console.print(f"  [magenta]![/magenta] {r.case_name} ({r.case_id}) - {r.method} {r.url}")
                 if r.error_message:
                     console.print(f"      {r.error_message}")
+        if regressed_cases:
+            console.print()
+            console.print("[bold red]回归用例 (上次通过→本次失败):[/bold red]")
+            for r in regressed_cases:
+                console.print(f"  [red]↩[/red] {r.case_name} ({r.case_id}) - {r.method} {r.url}")
 
     formats_to_generate: list[str] = []
     if report:
@@ -742,6 +765,16 @@ async def _run_async(
         run_json = archive_dir / "last_run.json"
         save_run_result(stats, run_json)
         console.print(f"[green]✓[/green] 运行结果已保存: {run_json}")
+
+    if ci and (stats.failed > 0 or stats.errored > 0 or stats.passed > 0):
+        console.print()
+        console.print(Panel(
+            Text.from_markup(
+                _build_ci_summary(stats, archive_dir)
+            ),
+            title="CI 摘要",
+            border_style="yellow",
+        ))
 
     has_failure = stats.failed > 0 or stats.errored > 0
     return 1 if has_failure else 0
@@ -781,9 +814,40 @@ def run(
         sys.exit(130)
 
 
+def _build_ci_summary(stats: ExecutionStats, archive_dir: Path | None) -> str:
+    lines: list[str] = []
+    failed_cases = [r for r in stats.results if r.status == "failed"]
+    errored_cases = [r for r in stats.results if r.status == "error"]
+    regressed_cases = [r for r in stats.results if r.compared_status == "regressed"]
+
+    if failed_cases:
+        lines.append("[bold red]失败接口:[/bold red]")
+        for r in failed_cases:
+            lines.append(f"  [red]✗[/red] {r.method} {r.url} ({r.case_name})")
+    if errored_cases:
+        lines.append("[bold magenta]错误接口:[/bold magenta]")
+        for r in errored_cases:
+            lines.append(f"  [magenta]![/magenta] {r.method} {r.url} ({r.case_name})")
+    if regressed_cases:
+        lines.append("[bold red]回归接口 (上次通过→本次失败):[/bold red]")
+        for r in regressed_cases:
+            lines.append(f"  [red]↩[/red] {r.method} {r.url} ({r.case_name})")
+
+    if not failed_cases and not errored_cases and not regressed_cases:
+        lines.append("[green]全部用例通过，无失败/错误/回归[/green]")
+
+    if archive_dir:
+        lines.append("")
+        lines.append("[bold]报告路径:[/bold]")
+        for p in sorted(archive_dir.iterdir()):
+            if p.is_file() and p.suffix in (".html", ".xml", ".md", ".json"):
+                lines.append(f"  [cyan]{p}[/cyan]")
+
+    return "\n".join(lines)
+
+
 @app.command()
-@click.option("--input", "-i", "result_path", required=False, help="测试运行结果JSON文件路径")
-@click.option("--trend", "-t", "trend_dir", default=None, help="汇总reports目录生成趋势报告")
+@click.option("--input", "-i", "result_path", required=False, help="运行结果JSON文件路径或reports归档目录")
 @click.option("--last", "last_n", default=0, type=int, help="趋势报告取最近N次运行(0=全部)")
 @click.option(
     "--format",
@@ -794,29 +858,41 @@ def run(
     help="报告格式(可多选)",
 )
 @click.option("--output", "-o", default=None, help="报告输出目录")
-def report(result_path: str | None, trend_dir: str | None, last_n: int, fmt: tuple[str, ...], output: str | None) -> None:
-    """从运行结果JSON生成报告，或汇总reports目录生成趋势报告"""
-    if trend_dir:
-        runs = load_trend_runs(trend_dir, last_n=last_n)
-        if not runs:
-            raise click.ClickException(f"未找到运行记录: {trend_dir}")
-        console.print(f"[green]✓[/green] 加载 {len(runs)} 次运行记录")
-        trend_formats = [f for f in fmt if f != "console" and f != "junit" and f != "xml"]
-        if not trend_formats:
-            trend_formats = ["html"]
-        archive_dir = Path(output) if output else Path(trend_dir)
-        outputs = generate_trend_reports(runs, output_dir=archive_dir, formats=trend_formats)
-        for ftype, fpath in outputs.items():
-            console.print(f"[green]✓[/green] 趋势{ftype.upper()}报告: {fpath}")
-        return
-
+def report(result_path: str | None, last_n: int, fmt: tuple[str, ...], output: str | None) -> None:
+    """从运行结果生成报告；传入目录自动识别趋势报告，传入JSON生成普通报告"""
     if not result_path:
-        raise click.ClickException("请指定 --input 或 --trend 参数")
+        raise click.ClickException("请指定 --input 参数(文件或目录)")
 
     p = Path(result_path)
     if not p.exists():
-        raise click.ClickException(f"运行结果文件不存在: {result_path}")
-    with open(p, "r", encoding="utf-8") as f:
+        raise click.ClickException(f"路径不存在: {result_path}")
+
+    if p.is_dir():
+        _report_trend(p, last_n, fmt, output)
+    elif p.is_file() and p.name == "last_run.json":
+        _report_single(p, fmt, output)
+    elif p.is_file():
+        _report_single(p, fmt, output)
+    else:
+        raise click.ClickException(f"不支持的输入: {result_path}")
+
+
+def _report_trend(reports_dir: Path, last_n: int, fmt: tuple[str, ...], output: str | None) -> None:
+    runs = load_trend_runs(str(reports_dir), last_n=last_n)
+    if not runs:
+        raise click.ClickException(f"未找到运行记录: {reports_dir}")
+    console.print(f"[green]✓[/green] 加载 {len(runs)} 次运行记录")
+    trend_formats = [f for f in fmt if f != "console" and f != "junit" and f != "xml"]
+    if not trend_formats:
+        trend_formats = ["html"]
+    archive_dir = Path(output) if output else reports_dir
+    outputs = generate_trend_reports(runs, output_dir=archive_dir, formats=trend_formats)
+    for ftype, fpath in outputs.items():
+        console.print(f"[green]✓[/green] 趋势{ftype.upper()}报告: {fpath}")
+
+
+def _report_single(json_path: Path, fmt: tuple[str, ...], output: str | None) -> None:
+    with open(json_path, "r", encoding="utf-8") as f:
         raw = json.load(f)
 
     results: list[CaseResult] = []
@@ -877,6 +953,79 @@ def report(result_path: str | None, trend_dir: str | None, last_n: int, fmt: tup
         outputs = generate_reports(stats, output_dir=archive_dir, formats=other_fmts)
         for ftype, fpath in outputs.items():
             console.print(f"[green]✓[/green] {ftype.upper()} 报告: {fpath}")
+
+
+@app.command()
+@click.option("--reports", "-r", "reports_dir", default="./reports", help="reports归档目录")
+@click.option("--keep-last", "keep_last", default=0, type=int, help="保留最近N次运行归档(0=不限)")
+@click.option("--keep-days", "keep_days", default=0, type=int, help="保留最近N天内的归档(0=不限)")
+@click.option("--dry-run", is_flag=True, help="仅显示将删除的归档，不实际删除")
+def clean(reports_dir: str, keep_last: int, keep_days: int, dry_run: bool) -> None:
+    """清理旧的报告归档目录"""
+    base = Path(reports_dir)
+    if not base.is_dir():
+        raise click.ClickException(f"归档目录不存在: {reports_dir}")
+
+    if keep_last == 0 and keep_days == 0:
+        raise click.ClickException("请至少指定 --keep-last 或 --keep-days 之一")
+
+    subdirs_with_time: list[tuple[Path, float]] = []
+    for sub in sorted(base.iterdir()):
+        if not sub.is_dir():
+            continue
+        lr = sub / "last_run.json"
+        if lr.exists():
+            try:
+                with open(lr, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                ts = float(data.get("start_time", 0))
+            except (json.JSONDecodeError, ValueError, TypeError):
+                ts = 0.0
+        else:
+            ts = sub.stat().st_mtime
+        subdirs_with_time.append((sub, ts))
+
+    if not subdirs_with_time:
+        console.print("[yellow]未找到归档子目录[/yellow]")
+        return
+
+    subdirs_with_time.sort(key=lambda x: x[1], reverse=True)
+
+    to_keep: set[Path] = set()
+
+    if keep_last > 0:
+        for sub, _ in subdirs_with_time[:keep_last]:
+            to_keep.add(sub)
+
+    if keep_days > 0:
+        import time as _time
+        cutoff = _time.time() - keep_days * 86400
+        for sub, ts in subdirs_with_time:
+            if ts >= cutoff:
+                to_keep.add(sub)
+
+    to_delete = [(sub, ts) for sub, ts in subdirs_with_time if sub not in to_keep]
+
+    if not to_delete:
+        console.print(f"[green]所有 {len(subdirs_with_time)} 个归档均满足保留条件，无需清理[/green]")
+        return
+
+    table = Table(title="将删除的归档" if not dry_run else "将删除的归档 (dry-run)")
+    table.add_column("目录", style="cyan")
+    table.add_column("运行时间", style="yellow")
+    for sub, ts in to_delete:
+        from datetime import datetime
+        dt_str = datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S") if ts else "未知"
+        table.add_row(str(sub), dt_str)
+    console.print(table)
+
+    if dry_run:
+        console.print(f"\n[yellow]dry-run 模式: 共 {len(to_delete)} 个归档将被删除，未实际执行[/yellow]")
+        return
+
+    for sub, _ in to_delete:
+        shutil.rmtree(sub)
+    console.print(f"\n[green]✓ 已删除 {len(to_delete)} 个旧归档，保留 {len(to_keep)} 个[/green]")
 
 
 if __name__ == "__main__":
