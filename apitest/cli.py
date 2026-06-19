@@ -28,6 +28,7 @@ from .engine import (
     CaseAssertion,
     CaseResult,
     Environment,
+    ExecutionStats,
     ExtractRule,
     HeaderAssertion,
     JsonPathAssertion,
@@ -40,7 +41,7 @@ from .engine import (
     load_env,
     save_run_result,
 )
-from .reporter import archive_path, generate_reports, print_console_table
+from .reporter import archive_path, generate_reports, generate_trend_reports, load_trend_runs, print_console_table
 
 console = Console()
 
@@ -628,7 +629,13 @@ def _make_progress_callback(progress: Progress, task_id: int, live: Live) -> Any
             icon = "[magenta]![/magenta]"
         else:
             icon = "[yellow]?[/yellow]"
-        msg = f"{icon} {result.method} {result.case_name} [{result.status_code or '-'}] {result.elapsed_ms:.0f}ms"
+        ct_label = ""
+        if result.request_content_type:
+            from .reporter import _content_type_label
+            lbl = _content_type_label(result.request_content_type)
+            if lbl:
+                ct_label = f" [dim][{lbl}][/dim]"
+        msg = f"{icon} {result.method} {result.case_name} [{result.status_code or '-'}] {result.elapsed_ms:.0f}ms{ct_label}"
         if result.warning:
             msg += f" [yellow]⚠ {result.warning}[/yellow]"
         progress.console.print(msg)
@@ -775,7 +782,9 @@ def run(
 
 
 @app.command()
-@click.option("--input", "-i", "result_path", required=True, help="测试运行结果JSON文件路径")
+@click.option("--input", "-i", "result_path", required=False, help="测试运行结果JSON文件路径")
+@click.option("--trend", "-t", "trend_dir", default=None, help="汇总reports目录生成趋势报告")
+@click.option("--last", "last_n", default=0, type=int, help="趋势报告取最近N次运行(0=全部)")
 @click.option(
     "--format",
     "fmt",
@@ -785,9 +794,24 @@ def run(
     help="报告格式(可多选)",
 )
 @click.option("--output", "-o", default=None, help="报告输出目录")
-def report(result_path: str, fmt: tuple[str, ...], output: str | None) -> None:
-    """从运行结果JSON生成报告"""
-    from .engine import CaseResult, ExecutionStats
+def report(result_path: str | None, trend_dir: str | None, last_n: int, fmt: tuple[str, ...], output: str | None) -> None:
+    """从运行结果JSON生成报告，或汇总reports目录生成趋势报告"""
+    if trend_dir:
+        runs = load_trend_runs(trend_dir, last_n=last_n)
+        if not runs:
+            raise click.ClickException(f"未找到运行记录: {trend_dir}")
+        console.print(f"[green]✓[/green] 加载 {len(runs)} 次运行记录")
+        trend_formats = [f for f in fmt if f != "console" and f != "junit" and f != "xml"]
+        if not trend_formats:
+            trend_formats = ["html"]
+        archive_dir = Path(output) if output else Path(trend_dir)
+        outputs = generate_trend_reports(runs, output_dir=archive_dir, formats=trend_formats)
+        for ftype, fpath in outputs.items():
+            console.print(f"[green]✓[/green] 趋势{ftype.upper()}报告: {fpath}")
+        return
+
+    if not result_path:
+        raise click.ClickException("请指定 --input 或 --trend 参数")
 
     p = Path(result_path)
     if not p.exists():
@@ -818,9 +842,13 @@ def report(result_path: str, fmt: tuple[str, ...], output: str | None) -> None:
             passed=int(r.get("passed", 0)),
             failed=int(r.get("failed", 0)),
             retries=int(r.get("retries", 0)),
-            error_message=str(r.get("error_message", "")),
+            error_message=str(r.get("error_message", "") or ""),
             request_body=r.get("request_body"),
+            request_headers=r.get("request_headers", {}) or {},
+            request_params=r.get("request_params", {}) or {},
+            request_content_type=str(r.get("request_content_type", "") or ""),
             response_body=r.get("response_body"),
+            response_headers=r.get("response_headers", {}) or {},
             warning=str(r.get("warning", "") or ""),
             compared_status=r.get("compared_status"),
             extracted=r.get("extracted", {}) or {},

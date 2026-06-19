@@ -1,6 +1,6 @@
 {
-  "start_time": 1781887301.7725427,
-  "end_time": 1781887304.2725432,
+  "start_time": 1781888545.0986428,
+  "end_time": 1781888547.5986433,
   "duration": 2.500000476837158,
   "total": 3,
   "passed": 1,
@@ -35,12 +35,16 @@
         "username": "admin",
         "password": "123456"
       },
+      "request_headers": {},
+      "request_params": {},
+      "request_content_type": "",
       "response_body": {
         "code": 0,
         "data": {
           "token": "abc123"
         }
       },
+      "response_headers": {},
       "warning": "",
       "compared_status": null,
       "extracted": {
@@ -76,10 +80,14 @@
       "request_body": {
         "name": ""
       },
+      "request_headers": {},
+      "request_params": {},
+      "request_content_type": "",
       "response_body": {
         "code": 400,
         "message": "name is required"
       },
+      "response_headers": {},
       "warning": "响应时间超标",
       "compared_status": null,
       "extracted": {},
@@ -111,7 +119,11 @@
       "retries": 0,
       "error_message": "Connection timeout",
       "request_body": null,
+      "request_headers": {},
+      "request_params": {},
+      "request_content_type": "",
       "response_body": null,
+      "response_headers": {},
       "warning": "",
       "compared_status": null,
       "extracted": {},

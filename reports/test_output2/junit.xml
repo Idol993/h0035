@@ -1,14 +1,16 @@
 <?xml version='1.0' encoding='utf-8'?>
-<testsuite name="apitest" tests="4" failures="1" errors="1" skipped="0" time="2.500" timestamp="2026-06-20T00:41:41.828546">
+<testsuite name="apitest" tests="4" failures="1" errors="1" skipped="0" time="2.500" timestamp="2026-06-20T01:02:25.138130">
   <testcase classname="1" name="登录成功" time="0.120" />
   <testcase classname="2" name="获取用户" time="0.080" />
   <testcase classname="3" name="创建用户失败" time="0.065">
-    <failure type="AssertionError">
+    <failure type="AssertionError" message="POST /users -&gt; 400">请求: POST /users
+状态码: 400
 
-响应体:
-</failure>
+失败断言:</failure>
   </testcase>
   <testcase classname="4" name="删除用户错误" time="0.000">
-    <error type="ExecutionError">timeout</error>
+    <error type="ExecutionError" message="timeout">请求: DELETE /users/1
+
+错误信息: timeout</error>
   </testcase>
 </testsuite>

@@ -1,0 +1,1 @@
+{"start_time": 1781870765.7222583, "end_time": 1781870768.2222602, "duration": 2.5, "total": 10, "passed": 7, "failed": 3, "errored": 0, "results": [{"case_id": "login", "status": "passed"}, {"case_id": "create_user", "status": "failed"}, {"case_id": "delete_user", "status": "failed"}, {"case_id": "get_users", "status": "passed"}]}

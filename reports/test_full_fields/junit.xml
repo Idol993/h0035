@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="apitest" tests="2" failures="1" errors="1" skipped="0" time="2.500" timestamp="2026-06-20T01:06:05.434752">
+  <testcase classname="1" name="创建用户" time="0.065">
+    <failure type="AssertionError" message="POST /api/users -&gt; 400">请求: POST /api/users
+状态码: 400
+请求体类型: application/json
+Query参数: {
+  "page": 1,
+  "size": 20
+}
+请求Headers: {
+  "Content-Type": "application/json",
+  "Authorization": "Bearer abc"
+}
+请求体:
+{
+  "name": ""
+}
+响应体:
+{
+  "code": 400,
+  "message": "name is required"
+}
+响应Headers: {
+  "content-type": "application/json",
+  "x-request-id": "req-123"
+}
+
+失败断言:
+  ✗ status code mismatch (期望: 200, 实际: 400)
+  ✗ $.code value mismatch (期望: 0, 实际: 400)</failure>
+  </testcase>
+  <testcase classname="2" name="删除用户" time="0.000">
+    <error type="ExecutionError" message="Connection timeout">请求: DELETE /api/users/1
+请求Headers: {
+  "Authorization": "Bearer abc"
+}
+
+错误信息: Connection timeout</error>
+  </testcase>
+</testsuite>

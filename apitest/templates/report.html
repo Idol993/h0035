@@ -304,6 +304,7 @@
         <span><strong>请求:</strong> <span class="method-badge method-{{ r.method }}">{{ r.method }}</span> {{ r.url }}</span>
         <span><strong>状态码:</strong> {{ r.status_code or '-' }}</span>
         <span><strong>耗时:</strong> {{ "%.0f"|format(r.elapsed_ms) }}ms</span>
+        {% if r.request_content_type %}<span><strong>请求体类型:</strong> <span class="badge blue">{{ r.request_content_type | ct_label }}</span></span>{% endif %}
         {% if r.retries > 0 %}<span><strong>重试:</strong> {{ r.retries }}次</span>{% endif %}
       </div>
       {% if r.error_message %}
@@ -311,16 +312,34 @@
         <strong>错误信息:</strong> {{ r.error_message }}
       </div>
       {% endif %}
+      {% if r.request_params %}
+      <div style="margin:8px 0">
+        <div class="diff-label">Query参数</div>
+        <pre class="json">{{ r.request_params | tojson_str }}</pre>
+      </div>
+      {% endif %}
+      {% if r.request_headers %}
+      <div style="margin:8px 0">
+        <div class="diff-label">请求Headers</div>
+        <pre class="json">{{ r.request_headers | tojson_str }}</pre>
+      </div>
+      {% endif %}
       <div class="diff-grid">
         <div>
           <div class="diff-label">请求体</div>
-          <pre class="json">{{ r.request_body | tojson_str }}</pre>
+          <pre class="json">{{ r.request_body | sanitize_body(r.request_content_type) | tojson_str }}</pre>
         </div>
         <div>
           <div class="diff-label">响应体</div>
           <pre class="json">{{ r.response_body | tojson_str }}</pre>
         </div>
       </div>
+      {% if r.response_headers %}
+      <div style="margin:8px 0">
+        <div class="diff-label">响应Headers</div>
+        <pre class="json">{{ r.response_headers | tojson_str }}</pre>
+      </div>
+      {% endif %}
       {% if r.assertion_results %}
       {% set failed_assertions = r.assertion_results | selectattr('passed', 'equalto', false) | list %}
       {% if failed_assertions %}

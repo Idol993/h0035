@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API 测试趋势报告</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f5f7fa;
+    color: #2c3e50;
+    line-height: 1.6;
+    padding: 24px;
+  }
+  .container { max-width: 1400px; margin: 0 auto; }
+  h1 { font-size: 28px; margin-bottom: 8px; color: #1a1a2e; }
+  .subtitle { color: #7f8c8d; margin-bottom: 24px; font-size: 14px; }
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  .summary-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    text-align: center;
+  }
+  .summary-card .label { color: #7f8c8d; font-size: 13px; margin-bottom: 8px; }
+  .summary-card .value { font-size: 28px; font-weight: 700; }
+  .value.total { color: #3498db; }
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    margin-bottom: 32px;
+  }
+  .chart-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  .chart-card h3 { font-size: 16px; margin-bottom: 16px; color: #2c3e50; }
+  .chart-container { position: relative; height: 300px; }
+  @media (max-width: 900px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+  .section { margin-bottom: 32px; }
+  .section-title {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    padding-left: 12px;
+    border-left: 4px solid #3498db;
+  }
+  .section-title.red { border-left-color: #e74c3c; }
+  .section-title.green { border-left-color: #27ae60; }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    margin-bottom: 16px;
+  }
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  table th {
+    background: #f8f9fa;
+    text-align: left;
+    padding: 12px 16px;
+    font-size: 13px;
+    color: #7f8c8d;
+    font-weight: 600;
+    border-bottom: 1px solid #ecf0f1;
+  }
+  table td {
+    padding: 12px 16px;
+    border-bottom: 1px solid #f0f2f5;
+  }
+  table tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge.red { background: #fadbd8; color: #e74c3c; }
+  .badge.green { background: #d4efdf; color: #27ae60; }
+  .badge.blue { background: #d6eaf8; color: #2874a6; }
+  .empty { color: #bdc3c7; font-style: italic; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>📈 API 测试趋势报告</h1>
+  <p class="subtitle">生成时间: {{ generated_at }} | 汇总运行次数: {{ total_runs }}</p>
+
+  <div class="summary-grid">
+    <div class="summary-card">
+      <div class="label">运行次数</div>
+      <div class="value total">{{ total_runs }}</div>
+    </div>
+    {% if runs %}
+    <div class="summary-card">
+      <div class="label">最新通过率</div>
+      <div class="value" style="color:{% if runs[-1].pass_rate >= 80 %}#27ae60{% elif runs[-1].pass_rate >= 50 %}#f39c12{% else %}#e74c3c{% endif %}">{{ runs[-1].pass_rate|round(1) }}%</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">最新失败数</div>
+      <div class="value" style="color:#e74c3c">{{ runs[-1].failed }}</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">最新错误数</div>
+      <div class="value" style="color:#9b59b6">{{ runs[-1].errored }}</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <h3>📊 通过率趋势</h3>
+      <div class="chart-container"><canvas id="passRateChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3>📉 失败/错误数趋势</h3>
+      <div class="chart-container"><canvas id="failureChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <h3>⏱ 耗时趋势 (s)</h3>
+      <div class="chart-container"><canvas id="durationChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3>📋 历史运行详情</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>总用例</th>
+              <th>通过</th>
+              <th>失败</th>
+              <th>错误</th>
+              <th>通过率</th>
+              <th>耗时</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in runs %}
+            <tr>
+              <td>{{ r.timestamp }}</td>
+              <td>{{ r.total }}</td>
+              <td style="color:#27ae60">{{ r.passed }}</td>
+              <td style="color:#e74c3c">{{ r.failed }}</td>
+              <td style="color:#9b59b6">{{ r.errored }}</td>
+              <td>{{ r.pass_rate|round(1) }}%</td>
+              <td>{{ r.duration|round(2) }}s</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  {% if consecutive_failures %}
+  <div class="section">
+    <h2 class="section-title red">🔴 连续失败接口 ({{ consecutive_failures|length }})</h2>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>用例ID</th><th>连续失败次数</th></tr>
+          </thead>
+          <tbody>
+            {% for item in consecutive_failures %}
+            <tr>
+              <td><code>{{ item.case_id }}</code></td>
+              <td><span class="badge red">{{ item.consecutive_failures }}次</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if recovered %}
+  <div class="section">
+    <h2 class="section-title green">🟢 已恢复接口 ({{ recovered|length }})</h2>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>用例ID</th><th>状态变化</th></tr>
+          </thead>
+          <tbody>
+            {% for item in recovered %}
+            <tr>
+              <td><code>{{ item.case_id }}</code></td>
+              <td><span class="badge red">失败/错误</span> → <span class="badge green">通过</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if not consecutive_failures and not recovered %}
+  <div class="section">
+    <div class="card empty">暂无连续失败或恢复的接口</div>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+(function() {
+  var data = {{ chart_data | safe }};
+  var labels = data.labels;
+  var commonOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom' } },
+    scales: {
+      y: { beginAtZero: true, grid: { color: '#ecf0f1' } },
+      x: { ticks: { maxRotation: 45, minRotation: 45, font: { size: 10 } }, grid: { display: false } }
+    }
+  };
+
+  new Chart(document.getElementById('passRateChart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: '通过率 (%)',
+        data: data.pass_rates,
+        borderColor: '#27ae60',
+        backgroundColor: 'rgba(39, 174, 96, 0.1)',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 4,
+        pointBackgroundColor: '#27ae60'
+      }]
+    },
+    options: Object.assign({}, commonOptions, { scales: Object.assign({}, commonOptions.scales, { y: Object.assign({}, commonOptions.scales.y, { max: 100 }) }) })
+  });
+
+  new Chart(document.getElementById('failureChart').getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: '失败数', data: data.failed_counts, backgroundColor: 'rgba(231, 76, 60, 0.8)', borderRadius: 4 },
+        { label: '错误数', data: data.errored_counts, backgroundColor: 'rgba(155, 89, 182, 0.8)', borderRadius: 4 }
+      ]
+    },
+    options: commonOptions
+  });
+
+  new Chart(document.getElementById('durationChart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: '耗时 (s)',
+        data: data.durations,
+        borderColor: '#3498db',
+        backgroundColor: 'rgba(52, 152, 219, 0.1)',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 4,
+        pointBackgroundColor: '#3498db'
+      }]
+    },
+    options: commonOptions
+  });
+})();
+</script>
+</body>
+</html>
