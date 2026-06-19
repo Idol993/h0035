@@ -85,6 +85,9 @@ class CaseResult:
     assertion_results: list[AssertionResult] = field(default_factory=list)
     error_message: str = ""
     request_body: Any = None
+    request_headers: dict[str, str] = field(default_factory=dict)
+    request_params: dict[str, Any] = field(default_factory=dict)
+    request_content_type: str = ""
     response_body: Any = None
     response_headers: dict[str, str] = field(default_factory=dict)
     extracted: dict[str, Any] = field(default_factory=dict)
@@ -357,6 +360,47 @@ def perform_extracts(
     return extracted
 
 
+def _is_file_field(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    if value.startswith("file://"):
+        return True
+    if Path(value).exists() and Path(value).is_file():
+        return True
+    return False
+
+
+def _prepare_multipart(
+    body: Any,
+) -> tuple[dict[str, tuple[str, Any, str]], dict[str, Any]]:
+    files: dict[str, tuple[str, Any, str]] = {}
+    form_data: dict[str, Any] = {}
+    if not isinstance(body, dict):
+        return files, form_data
+    for key, value in body.items():
+        if isinstance(value, str) and value.startswith("file://"):
+            file_path = value[7:]
+            p = Path(file_path)
+            if p.exists() and p.is_file():
+                from mimetypes import guess_type
+
+                mime_type, _ = guess_type(str(p))
+                files[key] = (p.name, p.read_bytes(), mime_type or "application/octet-stream")
+            else:
+                form_data[key] = value
+        elif isinstance(value, str) and Path(value).exists() and Path(value).is_file():
+            p = Path(value)
+            from mimetypes import guess_type
+
+            mime_type, _ = guess_type(str(p))
+            files[key] = (p.name, p.read_bytes(), mime_type or "application/octet-stream")
+        elif isinstance(value, (list, dict)):
+            form_data[key] = json.dumps(value, ensure_ascii=False)
+        else:
+            form_data[key] = value
+    return files, form_data
+
+
 @dataclass
 class ExecutionStats:
     total: int = 0
@@ -435,9 +479,19 @@ class TestEngine:
         )
         url: str = ctx_rendered["url"]
         params: dict[str, Any] = ctx_rendered["params"]
-        headers: dict[str, str] = ctx_rendered["headers"]
+        headers: dict[str, str] = dict(ctx_rendered["headers"])
         body: Any = ctx_rendered["body"]
         result.request_body = body
+        result.request_params = params
+
+        content_type = ""
+        ct_lower = ""
+        for k, v in headers.items():
+            if k.lower() == "content-type":
+                content_type = v
+                ct_lower = v.lower()
+                break
+        result.request_content_type = content_type
 
         last_exception: Exception | None = None
         for attempt in range(case.retries + 1):
@@ -449,10 +503,34 @@ class TestEngine:
                     "timeout": case.timeout,
                 }
                 if body is not None and case.method.upper() not in ("GET", "HEAD", "DELETE"):
-                    if isinstance(body, (dict, list)):
-                        kwargs["json"] = body
+                    if "multipart/form-data" in ct_lower:
+                        files, form_data = _prepare_multipart(body)
+                        if files:
+                            kwargs["files"] = files
+                        if form_data:
+                            kwargs["data"] = form_data
+                        if "content-type" in {k.lower() for k in headers}:
+                            new_headers = {k: v for k, v in headers.items() if k.lower() != "content-type"}
+                            kwargs["headers"] = new_headers
+                    elif "application/x-www-form-urlencoded" in ct_lower:
+                        if isinstance(body, dict):
+                            kwargs["data"] = body
+                        elif isinstance(body, list):
+                            kwargs["data"] = {str(i): v for i, v in enumerate(body)}
+                        else:
+                            kwargs["content"] = str(body)
+                    elif "application/json" in ct_lower or not ct_lower:
+                        if isinstance(body, (dict, list)):
+                            kwargs["json"] = body
+                        else:
+                            kwargs["content"] = str(body)
                     else:
-                        kwargs["content"] = str(body)
+                        if isinstance(body, (dict, list)):
+                            kwargs["json"] = body
+                        else:
+                            kwargs["content"] = str(body)
+                final_headers = kwargs.get("headers", headers) or headers
+                result.request_headers = dict(final_headers)
                 response = await client.request(case.method.upper(), url, **kwargs)
                 elapsed = (time.perf_counter() - start) * 1000
                 result.status_code = response.status_code
