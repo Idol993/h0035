@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API 自动化测试报告</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f5f7fa;
+    color: #2c3e50;
+    line-height: 1.6;
+    padding: 24px;
+  }
+  .container { max-width: 1400px; margin: 0 auto; }
+  h1 {
+    font-size: 28px;
+    margin-bottom: 8px;
+    color: #1a1a2e;
+  }
+  .subtitle { color: #7f8c8d; margin-bottom: 24px; font-size: 14px; }
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  .summary-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    text-align: center;
+  }
+  .summary-card .label { color: #7f8c8d; font-size: 13px; margin-bottom: 8px; }
+  .summary-card .value { font-size: 32px; font-weight: 700; }
+  .value.passed { color: #27ae60; }
+  .value.failed { color: #e74c3c; }
+  .value.errored { color: #9b59b6; }
+  .value.total { color: #3498db; }
+  .value.rate { color: #f39c12; }
+  .value.duration { color: #16a085; }
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 24px;
+    margin-bottom: 32px;
+  }
+  .chart-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  .chart-card h3 { font-size: 16px; margin-bottom: 16px; color: #2c3e50; }
+  .chart-container { position: relative; height: 280px; }
+  @media (max-width: 900px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+  .compare-section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  .compare-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  .compare-card h3 { font-size: 16px; margin-bottom: 12px; }
+  .compare-card.regressed h3 { color: #e74c3c; }
+  .compare-card.fixed h3 { color: #27ae60; }
+  .compare-list { list-style: none; }
+  .compare-list li {
+    padding: 8px 0;
+    border-bottom: 1px solid #ecf0f1;
+    font-size: 14px;
+  }
+  .compare-list li:last-child { border-bottom: none; }
+  .empty { color: #bdc3c7; font-style: italic; }
+  .section { margin-bottom: 32px; }
+  .section-title {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    padding-left: 12px;
+    border-left: 4px solid #3498db;
+  }
+  .section-title.failed { border-left-color: #e74c3c; }
+  .section-title.warning { border-left-color: #f39c12; }
+  .case-table {
+    width: 100%;
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    border-collapse: collapse;
+  }
+  .case-table th {
+    background: #f8f9fa;
+    text-align: left;
+    padding: 12px 16px;
+    font-size: 13px;
+    color: #7f8c8d;
+    font-weight: 600;
+    border-bottom: 1px solid #ecf0f1;
+  }
+  .case-table td {
+    padding: 12px 16px;
+    font-size: 14px;
+    border-bottom: 1px solid #f0f2f5;
+  }
+  .case-table tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge.passed { background: #d4efdf; color: #27ae60; }
+  .badge.failed { background: #fadbd8; color: #e74c3c; }
+  .badge.error { background: #e8daef; color: #8e44ad; }
+  .badge.pending { background: #fef9e7; color: #f39c12; }
+  .badge.regressed { background: #fadbd8; color: #c0392b; }
+  .badge.fixed { background: #d4efdf; color: #1e8449; }
+  .badge.new { background: #d6eaf8; color: #2874a6; }
+  .method-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    min-width: 48px;
+    text-align: center;
+  }
+  .method-GET { background: #61affe; }
+  .method-POST { background: #49cc90; }
+  .method-PUT { background: #fca130; }
+  .method-DELETE { background: #f93e3e; }
+  .method-PATCH { background: #50e3c2; }
+  .method-OPTIONS { background: #0d5aa7; }
+  .method-HEAD { background: #909399; }
+  .warning-msg {
+    background: #fef9e7;
+    color: #b7950b;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    display: inline-block;
+  }
+  .failure-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    margin-bottom: 16px;
+    border-left: 4px solid #e74c3c;
+  }
+  .failure-card.error { border-left-color: #9b59b6; }
+  .failure-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #ecf0f1;
+  }
+  .failure-header h4 { font-size: 16px; color: #e74c3c; }
+  .failure-meta { font-size: 12px; color: #7f8c8d; }
+  .diff-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 12px 0;
+  }
+  .diff-box {
+    background: #f8f9fa;
+    border-radius: 8px;
+    padding: 12px;
+    font-family: "Fira Code", Consolas, Monaco, monospace;
+    font-size: 12px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 300px;
+  }
+  .diff-box.expected { background: #eafaf1; }
+  .diff-box.actual { background: #fdedec; }
+  .diff-label { font-size: 12px; color: #7f8c8d; margin-bottom: 6px; font-weight: 600; }
+  .assertion-list { list-style: none; margin-top: 8px; }
+  .assertion-list li {
+    padding: 6px 0;
+    font-size: 13px;
+    color: #c0392b;
+  }
+  .assertion-list li::before { content: "✗ "; font-weight: bold; }
+  pre.json {
+    background: #f8f9fa;
+    border-radius: 8px;
+    padding: 12px;
+    font-family: "Fira Code", Consolas, Monaco, monospace;
+    font-size: 12px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 300px;
+    margin-top: 6px;
+  }
+  .meta-row {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  .meta-row span strong { color: #2c3e50; }
+  .meta-row span { color: #7f8c8d; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🚀 API 自动化测试报告</h1>
+  <p class="subtitle">生成时间: {{ generated_at }} | 总耗时: {{ "%.2f"|format(stats.duration) }}s</p>
+
+  <div class="summary-grid">
+    <div class="summary-card">
+      <div class="label">总用例数</div>
+      <div class="value total">{{ stats.total }}</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">通过</div>
+      <div class="value passed">{{ stats.passed }}</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">失败</div>
+      <div class="value failed">{{ stats.failed }}</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">错误</div>
+      <div class="value errored">{{ stats.errored }}</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">通过率</div>
+      <div class="value rate">{{ "%.1f"|format(stats.pass_rate * 100) }}%</div>
+    </div>
+    <div class="summary-card">
+      <div class="label">总耗时</div>
+      <div class="value duration">{{ "%.2f"|format(stats.duration) }}s</div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <h3>📊 用例通过率</h3>
+      <div class="chart-container"><canvas id="pieChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3>⏱ 各接口响应耗时 (ms)</h3>
+      <div class="chart-container"><canvas id="barChart"></canvas></div>
+    </div>
+  </div>
+
+  {% if regressed or fixed %}
+  <div class="compare-section">
+    {% if regressed %}
+    <div class="compare-card regressed">
+      <h3>🔴 新增失败 ({{ regressed|length }})</h3>
+      <ul class="compare-list">
+        {% for r in regressed %}
+        <li><span class="badge failed">回归</span> <strong>{{ r.case_name }}</strong> <span style="color:#7f8c8d">({{ r.case_id }})</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% if fixed %}
+    <div class="compare-card fixed">
+      <h3>🟢 已修复 ({{ fixed|length }})</h3>
+      <ul class="compare-list">
+        {% for r in fixed %}
+        <li><span class="badge passed">修复</span> <strong>{{ r.case_name }}</strong> <span style="color:#7f8c8d">({{ r.case_id }})</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if failed_cases %}
+  <div class="section">
+    <h2 class="section-title failed">❌ 失败用例详情 ({{ failed_cases|length }})</h2>
+    {% for r in failed_cases %}
+    <div class="failure-card {{ 'error' if r.status == 'error' }}">
+      <div class="failure-header">
+        <h4>{{ r.case_name }} <span style="color:#7f8c8d;font-size:13px;font-weight:normal">({{ r.case_id }})</span></h4>
+        <span class="badge {{ r.status }}">{{ r.status|upper }}</span>
+      </div>
+      <div class="meta-row">
+        <span><strong>请求:</strong> <span class="method-badge method-{{ r.method }}">{{ r.method }}</span> {{ r.url }}</span>
+        <span><strong>状态码:</strong> {{ r.status_code or '-' }}</span>
+        <span><strong>耗时:</strong> {{ "%.0f"|format(r.elapsed_ms) }}ms</span>
+        {% if r.retries > 0 %}<span><strong>重试:</strong> {{ r.retries }}次</span>{% endif %}
+      </div>
+      {% if r.error_message %}
+      <div style="background:#fadbd8;color:#a93226;padding:10px;border-radius:6px;margin:10px 0;font-size:13px">
+        <strong>错误信息:</strong> {{ r.error_message }}
+      </div>
+      {% endif %}
+      <div class="diff-grid">
+        <div>
+          <div class="diff-label">请求体</div>
+          <pre class="json">{{ r.request_body | tojson_str }}</pre>
+        </div>
+        <div>
+          <div class="diff-label">响应体</div>
+          <pre class="json">{{ r.response_body | tojson_str }}</pre>
+        </div>
+      </div>
+      {% if r.assertion_results %}
+      {% set failed_assertions = r.assertion_results | selectattr('passed', 'equalto', false) | list %}
+      {% if failed_assertions %}
+      <div style="margin-top:12px">
+        <div class="diff-label">失败断言</div>
+        <ul class="assertion-list">
+          {% for a in failed_assertions %}
+          <li>
+            {{ a.message }}
+            {% if a.expected is not none or a.actual is not none %}
+            <div class="diff-grid" style="margin-top:6px">
+              <div>
+                <div class="diff-label">期望</div>
+                <div class="diff-box expected">{{ a.expected | tojson_str if a.expected is not none else 'null' }}</div>
+              </div>
+              <div>
+                <div class="diff-label">实际</div>
+                <div class="diff-box actual">{{ a.actual | tojson_str if a.actual is not none else 'null' }}</div>
+              </div>
+            </div>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if warnings %}
+  <div class="section">
+    <h2 class="section-title warning">⚠️ 性能预警 ({{ warnings|length }})</h2>
+    {% for r in warnings %}
+    <div class="failure-card" style="border-left-color:#f39c12">
+      <div class="failure-header" style="border-bottom:none;margin-bottom:0;padding-bottom:0">
+        <h4 style="color:#d68910">{{ r.case_name }} ({{ r.case_id }})</h4>
+        <span class="warning-msg">⚠ {{ r.warning }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="section">
+    <h2 class="section-title">📋 全部用例</h2>
+    <table class="case-table">
+      <thead>
+        <tr>
+          <th style="width:80px">状态</th>
+          <th style="width:60px">方法</th>
+          <th>用例名称</th>
+          <th style="width:80px">状态码</th>
+          <th style="width:100px">耗时(ms)</th>
+          <th style="width:80px">断言</th>
+          <th style="width:100px">对比</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in stats.results %}
+        <tr>
+          <td><span class="badge {{ r.status }}">{{ r.status|upper }}</span></td>
+          <td><span class="method-badge method-{{ r.method }}">{{ r.method }}</span></td>
+          <td><strong>{{ r.case_name }}</strong> <div style="font-size:11px;color:#95a5a6;margin-top:2px">{{ r.url }}</div></td>
+          <td>{{ r.status_code or '-' }}</td>
+          <td>
+            {{ "%.0f"|format(r.elapsed_ms) }}
+            {% if r.warning %}<span title="{{ r.warning }}" style="color:#f39c12">⚠</span>{% endif %}
+          </td>
+          <td style="color:#27ae60">{{ r.passed }}{% if r.failed > 0 %}<span style="color:#e74c3c">/{{ r.failed }}</span>{% endif %}</td>
+          <td>
+            {% if r.compared_status == 'regressed' %}<span class="badge regressed">回归</span>
+            {% elif r.compared_status == 'fixed' %}<span class="badge fixed">修复</span>
+            {% elif r.compared_status == 'new' %}<span class="badge new">新增</span>
+            {% elif r.compared_status == 'changed' %}变更
+            {% else %}<span style="color:#bdc3c7">-</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function() {
+  var chartData = {{ chart_data | safe }};
+
+  var pieCtx = document.getElementById('pieChart').getContext('2d');
+  new Chart(pieCtx, {
+    type: 'doughnut',
+    data: {
+      labels: ['通过', '失败', '错误'],
+      datasets: [{
+        data: [chartData.passed, chartData.failed, chartData.errored],
+        backgroundColor: ['#27ae60', '#e74c3c', '#9b59b6'],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom' }
+      }
+    }
+  });
+
+  var barCtx = document.getElementById('barChart').getContext('2d');
+  new Chart(barCtx, {
+    type: 'bar',
+    data: {
+      labels: chartData.by_case.map(function(c) { return c.name; }),
+      datasets: [{
+        label: '响应耗时 (ms)',
+        data: chartData.by_case.map(function(c) { return c.elapsed_ms; }),
+        backgroundColor: chartData.by_case.map(function(c) {
+          return c.elapsed_ms > 1000 ? 'rgba(243, 156, 18, 0.8)' : 'rgba(52, 152, 219, 0.8)';
+        }),
+        borderWidth: 0,
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#ecf0f1' } },
+        x: { ticks: { maxRotation: 45, minRotation: 45, font: { size: 10 } }, grid: { display: false } }
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>
