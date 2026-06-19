@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="apitest" tests="4" failures="1" errors="1" skipped="0" time="2.500" timestamp="2026-06-20T00:41:41.828546">
+  <testcase classname="1" name="登录成功" time="0.120" />
+  <testcase classname="2" name="获取用户" time="0.080" />
+  <testcase classname="3" name="创建用户失败" time="0.065">
+    <failure type="AssertionError">
+
+响应体:
+</failure>
+  </testcase>
+  <testcase classname="4" name="删除用户错误" time="0.000">
+    <error type="ExecutionError">timeout</error>
+  </testcase>
+</testsuite>

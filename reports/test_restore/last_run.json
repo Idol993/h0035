@@ -1,0 +1,121 @@
+{
+  "start_time": 1781887301.7725427,
+  "end_time": 1781887304.2725432,
+  "duration": 2.500000476837158,
+  "total": 3,
+  "passed": 1,
+  "failed": 1,
+  "errored": 1,
+  "percentiles": {
+    "1": {
+      "p50": 120,
+      "p95": 120,
+      "avg": 120
+    },
+    "2": {
+      "p50": 65,
+      "p95": 65,
+      "avg": 65
+    }
+  },
+  "results": [
+    {
+      "case_id": "1",
+      "case_name": "登录成功",
+      "method": "POST",
+      "url": "/login",
+      "status": "passed",
+      "status_code": 200,
+      "elapsed_ms": 120,
+      "passed": 3,
+      "failed": 0,
+      "retries": 0,
+      "error_message": "",
+      "request_body": {
+        "username": "admin",
+        "password": "123456"
+      },
+      "response_body": {
+        "code": 0,
+        "data": {
+          "token": "abc123"
+        }
+      },
+      "warning": "",
+      "compared_status": null,
+      "extracted": {
+        "token": "abc123"
+      },
+      "assertion_results": [
+        {
+          "passed": true,
+          "message": "status 200 == 200",
+          "expected": null,
+          "actual": null
+        },
+        {
+          "passed": true,
+          "message": "$.code ok, value=0",
+          "expected": null,
+          "actual": null
+        }
+      ]
+    },
+    {
+      "case_id": "2",
+      "case_name": "创建用户失败",
+      "method": "POST",
+      "url": "/users",
+      "status": "failed",
+      "status_code": 400,
+      "elapsed_ms": 65,
+      "passed": 0,
+      "failed": 2,
+      "retries": 0,
+      "error_message": "",
+      "request_body": {
+        "name": ""
+      },
+      "response_body": {
+        "code": 400,
+        "message": "name is required"
+      },
+      "warning": "响应时间超标",
+      "compared_status": null,
+      "extracted": {},
+      "assertion_results": [
+        {
+          "passed": false,
+          "message": "status code mismatch",
+          "expected": 200,
+          "actual": 400
+        },
+        {
+          "passed": false,
+          "message": "$.code value mismatch",
+          "expected": 0,
+          "actual": 400
+        }
+      ]
+    },
+    {
+      "case_id": "3",
+      "case_name": "删除用户错误",
+      "method": "DELETE",
+      "url": "/users/1",
+      "status": "error",
+      "status_code": null,
+      "elapsed_ms": 0,
+      "passed": 0,
+      "failed": 0,
+      "retries": 0,
+      "error_message": "Connection timeout",
+      "request_body": null,
+      "response_body": null,
+      "warning": "",
+      "compared_status": null,
+      "extracted": {},
+      "assertion_results": []
+    }
+  ]
+}

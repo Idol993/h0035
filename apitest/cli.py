@@ -24,6 +24,7 @@ from rich.progress import (
 from rich.text import Text
 
 from .engine import (
+    AssertionResult,
     CaseAssertion,
     CaseResult,
     Environment,
@@ -130,34 +131,67 @@ def _generate_success_case(
     success_status = "200" if "200" in responses else next(iter(responses.keys()), "200")
 
     url_path = path
-    url_params: dict[str, Any] = {}
     headers: dict[str, str] = {}
     query_params: dict[str, Any] = {}
+    extra_headers: dict[str, str] = {}
 
     for param in params_spec:
         param = _resolve_ref(spec, param.get("$ref", "")) or param
         name = param.get("name", "")
         location = param.get("in", "query")
         p_schema = _schema_with_refs(spec, param.get("schema", {}))
-        required = param.get("required", False)
+        if not p_schema:
+            ptype = param.get("type")
+            if ptype:
+                p_schema = {"type": ptype}
+                if param.get("format"):
+                    p_schema["format"] = param["format"]
+                if param.get("example") is not None:
+                    p_schema["example"] = param["example"]
+                if param.get("default") is not None:
+                    p_schema["default"] = param["default"]
+                if param.get("enum"):
+                    p_schema["enum"] = param["enum"]
         value = _default_value_for_type(p_schema)
         if location == "path":
             url_path = url_path.replace("{" + name + "}", str(value) if value is not None else "")
-        elif location == "query" and required:
+        elif location == "query":
             query_params[name] = value
-        elif location == "header" and required:
+        elif location == "header":
             headers[name] = str(value) if value is not None else ""
 
     body: Any = None
     if request_body:
         content = request_body.get("content", {})
-        json_body = content.get("application/json", {})
-        if json_body:
-            body_schema = _schema_with_refs(spec, json_body.get("schema", {}))
+        if "application/json" in content:
+            body_schema = _schema_with_refs(spec, content["application/json"].get("schema", {}))
             body = _default_value_for_type(body_schema)
             if body is None:
                 body = {}
+            extra_headers["Content-Type"] = "application/json"
+        elif "application/x-www-form-urlencoded" in content:
+            body_schema = _schema_with_refs(
+                spec, content["application/x-www-form-urlencoded"].get("schema", {})
+            )
+            body = _default_value_for_type(body_schema)
+            if body is None:
+                body = {}
+            extra_headers["Content-Type"] = "application/x-www-form-urlencoded"
+        elif "multipart/form-data" in content:
+            body_schema = _schema_with_refs(
+                spec, content["multipart/form-data"].get("schema", {})
+            )
+            body = _default_value_for_type(body_schema)
+            if body is None:
+                body = {}
+            extra_headers["Content-Type"] = "multipart/form-data"
+        elif content:
+            first_ct = next(iter(content.keys()))
+            body_schema = _schema_with_refs(spec, content[first_ct].get("schema", {}))
+            body = _default_value_for_type(body_schema)
+            extra_headers["Content-Type"] = first_ct
 
+    headers.update(extra_headers)
     base_url = servers[0] if servers else "{{base_url}}"
     full_url = base_url.rstrip("/") + url_path
 
@@ -193,8 +227,7 @@ def _generate_missing_required_params_case(
     ]
     request_body = op_spec.get("requestBody", {})
     body_required = request_body.get("required", False)
-    body_content = request_body.get("content", {}).get("application/json", {})
-    body_schema = _schema_with_refs(spec, body_content.get("schema", {})) if body_content else {}
+    body_schema, _ = _get_body_content_schema(spec, request_body)
     body_required_props = body_schema.get("required", []) if isinstance(body_schema, dict) else []
 
     if not required_query_params and not (body_required and body_required_props):
@@ -230,11 +263,10 @@ def _generate_long_string_case(
 ) -> TestCase | None:
     params_spec = op_spec.get("parameters", [])
     request_body = op_spec.get("requestBody", {})
-    body_content = request_body.get("content", {}).get("application/json", {})
-    body_schema = _schema_with_refs(spec, body_content.get("schema", {})) if body_content else {}
+    body_schema, _ = _get_body_content_schema(spec, request_body)
 
     has_string_param = any(
-        (p.get("in") in ("query", "path"))
+        (p.get("in") in ("query", "path", "header"))
         and _schema_with_refs(spec, p.get("schema", {})).get("type") == "string"
         for p in params_spec
     )
@@ -271,9 +303,6 @@ def _generate_long_string_case(
         case.body = new_body
 
     case.assertions = CaseAssertion()
-    case.assertions.json_paths.append(
-        JsonPathAssertion(path="$.code", exists=False)
-    )
     return case
 
 
@@ -287,8 +316,7 @@ def _generate_invalid_enum_case(
 ) -> TestCase | None:
     params_spec = op_spec.get("parameters", [])
     request_body = op_spec.get("requestBody", {})
-    body_content = request_body.get("content", {}).get("application/json", {})
-    body_schema = _schema_with_refs(spec, body_content.get("schema", {})) if body_content else {}
+    body_schema, _ = _get_body_content_schema(spec, request_body)
 
     has_enum_param = False
     for p in params_spec:
@@ -379,18 +407,95 @@ def _fetch_openapi_spec(spec_source: str) -> dict[str, Any]:
         return json.load(f)
 
 
+def _build_servers(spec: dict[str, Any]) -> list[str]:
+    openapi_version = spec.get("openapi", "")
+    if openapi_version.startswith("3."):
+        servers_raw = spec.get("servers", [])
+        servers: list[str] = []
+        for s in servers_raw:
+            if isinstance(s, dict):
+                url = s.get("url", "")
+                if url:
+                    servers.append(url)
+            elif isinstance(s, str):
+                servers.append(s)
+        return servers if servers else ["{{base_url}}"]
+
+    swagger_version = spec.get("swagger", "")
+    if swagger_version.startswith("2."):
+        host = spec.get("host")
+        base_path = spec.get("basePath", "/")
+        schemes = spec.get("schemes", ["http"])
+        if not host:
+            return ["{{base_url}}"]
+        scheme = schemes[0] if schemes else "http"
+        base_path = base_path.rstrip("/")
+        return [f"{scheme}://{host}{base_path}"]
+
+    return ["{{base_url}}"]
+
+
+def _convert_swagger_body_to_request_body(
+    spec: dict[str, Any], params: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    body_params = [p for p in params if p.get("in") == "body"]
+    form_params = [p for p in params if p.get("in") == "formData"]
+    other_params = [p for p in params if p.get("in") not in ("body", "formData")]
+
+    if body_params:
+        body_param = body_params[0]
+        body_schema = _schema_with_refs(spec, body_param.get("schema", {}))
+        request_body: dict[str, Any] = {
+            "required": body_param.get("required", False),
+            "content": {
+                "application/json": {
+                    "schema": body_schema,
+                }
+            },
+        }
+        return other_params, request_body
+
+    if form_params:
+        properties: dict[str, Any] = {}
+        required: list[str] = []
+        for fp in form_params:
+            name = fp.get("name", "")
+            f_schema = _schema_with_refs(spec, fp.get("schema", {}))
+            if not f_schema or f_schema == {}:
+                ptype = fp.get("type", "string")
+                if fp.get("format"):
+                    f_schema = {"type": ptype, "format": fp["format"]}
+                else:
+                    f_schema = {"type": ptype}
+            if fp.get("example"):
+                f_schema["example"] = fp["example"]
+            if fp.get("default"):
+                f_schema["default"] = fp["default"]
+            if fp.get("enum"):
+                f_schema["enum"] = fp["enum"]
+            properties[name] = f_schema
+            if fp.get("required", False):
+                required.append(name)
+        request_body = {
+            "required": len(required) > 0,
+            "content": {
+                "application/x-www-form-urlencoded": {
+                    "schema": {
+                        "type": "object",
+                        "properties": properties,
+                        "required": required,
+                    }
+                }
+            },
+        }
+        return other_params, request_body
+
+    return other_params, {}
+
+
 def _generate_cases_from_openapi(spec: dict[str, Any]) -> list[TestCase]:
-    servers_raw = spec.get("servers", [])
-    servers: list[str] = []
-    for s in servers_raw:
-        if isinstance(s, dict):
-            url = s.get("url", "")
-            if url:
-                servers.append(url)
-        elif isinstance(s, str):
-            servers.append(s)
-    if not servers:
-        servers = ["{{base_url}}"]
+    servers = _build_servers(spec)
+    is_swagger2 = spec.get("swagger", "").startswith("2.")
 
     paths = spec.get("paths", {})
     all_cases: list[TestCase] = []
@@ -406,7 +511,14 @@ def _generate_cases_from_openapi(spec: dict[str, Any]) -> list[TestCase]:
                 continue
             merged_params = list(path_level_params) + op_spec.get("parameters", [])
             op_spec = dict(op_spec)
-            op_spec["parameters"] = merged_params
+
+            if is_swagger2:
+                other_params, request_body = _convert_swagger_body_to_request_body(spec, merged_params)
+                op_spec["parameters"] = other_params
+                if request_body:
+                    op_spec["requestBody"] = request_body
+            else:
+                op_spec["parameters"] = merged_params
 
             success = _generate_success_case(spec, method, path, op_spec, servers)
             all_cases.append(success)
@@ -423,6 +535,26 @@ def _generate_cases_from_openapi(spec: dict[str, Any]) -> list[TestCase]:
                     all_cases.append(boundary)
 
     return all_cases
+
+
+def _get_body_content_schema(
+    spec: dict[str, Any], request_body: dict[str, Any]
+) -> tuple[dict[str, Any], str]:
+    content = request_body.get("content", {})
+    if not content:
+        return {}, ""
+    priority = [
+        "application/json",
+        "application/x-www-form-urlencoded",
+        "multipart/form-data",
+    ]
+    for ct in priority:
+        if ct in content:
+            body_schema = _schema_with_refs(spec, content[ct].get("schema", {}))
+            return body_schema, ct
+    first_ct = next(iter(content.keys()))
+    body_schema = _schema_with_refs(spec, content[first_ct].get("schema", {}))
+    return body_schema, first_ct
 
 
 def _cases_to_yaml_dict(cases: list[TestCase]) -> dict[str, Any]:
@@ -553,12 +685,50 @@ async def _run_async(
     if not ci:
         console.print()
         print_console_table(stats)
+    else:
+        console.print()
+        console.print(
+            Panel(
+                Text.from_markup(
+                    f"[bold]执行摘要[/bold]\n"
+                    f"总用例数: [cyan]{stats.total}[/cyan]\n"
+                    f"通过: [green]{stats.passed}[/green]\n"
+                    f"失败(断言失败): [red]{stats.failed}[/red]\n"
+                    f"错误(执行异常): [magenta]{stats.errored}[/magenta]\n"
+                    f"通过率: [yellow]{stats.pass_rate * 100:.1f}%[/yellow]\n"
+                    f"总耗时: [cyan]{stats.duration:.2f}s[/cyan]"
+                ),
+                border_style="cyan",
+            )
+        )
+        failed_cases = [r for r in stats.results if r.status == "failed"]
+        errored_cases = [r for r in stats.results if r.status == "error"]
+        if failed_cases:
+            console.print()
+            console.print("[bold red]失败用例 (断言不通过):[/bold red]")
+            for r in failed_cases:
+                failed_assertions = [a.message for a in r.assertion_results if not a.passed]
+                console.print(f"  [red]✗[/red] {r.case_name} ({r.case_id}) - {r.method} {r.url}")
+                for msg in failed_assertions[:3]:
+                    console.print(f"      {msg}")
+        if errored_cases:
+            console.print()
+            console.print("[bold magenta]错误用例 (执行异常):[/bold magenta]")
+            for r in errored_cases:
+                console.print(f"  [magenta]![/magenta] {r.case_name} ({r.case_id}) - {r.method} {r.url}")
+                if r.error_message:
+                    console.print(f"      {r.error_message}")
+
+    formats_to_generate: list[str] = []
+    if report:
+        formats_to_generate = fmt or ["html"]
+    elif fmt:
+        formats_to_generate = fmt
 
     archive_dir: Path | None = None
-    if report:
-        formats = fmt or ["html"]
+    if formats_to_generate:
         archive_dir = Path(output) if output else archive_path()
-        outputs = generate_reports(stats, output_dir=archive_dir, formats=formats)
+        outputs = generate_reports(stats, output_dir=archive_dir, formats=formats_to_generate)
         console.print()
         for ftype, fpath in outputs.items():
             console.print(f"[green]✓[/green] {ftype.upper()} 报告: {fpath}")
@@ -627,6 +797,16 @@ def report(result_path: str, fmt: tuple[str, ...], output: str | None) -> None:
 
     results: list[CaseResult] = []
     for r in raw.get("results", []):
+        assertion_results: list[AssertionResult] = []
+        for a in r.get("assertion_results", []):
+            assertion_results.append(
+                AssertionResult(
+                    passed=bool(a.get("passed", False)),
+                    message=str(a.get("message", "")),
+                    expected=a.get("expected"),
+                    actual=a.get("actual"),
+                )
+            )
         cr = CaseResult(
             case_id=r.get("case_id", ""),
             case_name=r.get("case_name", ""),
@@ -638,6 +818,13 @@ def report(result_path: str, fmt: tuple[str, ...], output: str | None) -> None:
             passed=int(r.get("passed", 0)),
             failed=int(r.get("failed", 0)),
             retries=int(r.get("retries", 0)),
+            error_message=str(r.get("error_message", "")),
+            request_body=r.get("request_body"),
+            response_body=r.get("response_body"),
+            warning=str(r.get("warning", "") or ""),
+            compared_status=r.get("compared_status"),
+            extracted=r.get("extracted", {}) or {},
+            assertion_results=assertion_results,
         )
         results.append(cr)
 

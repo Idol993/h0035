@@ -1,0 +1,135 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "示例 Swagger 2.0 API",
+    "version": "1.0.0"
+  },
+  "host": "api.example.com",
+  "basePath": "/api/v2",
+  "schemes": ["https"],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "operationId": "auth_login_swagger",
+        "summary": "用户登录(Swagger)",
+        "tags": ["auth"],
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": ["username", "password"],
+              "properties": {
+                "username": { "type": "string", "example": "admin" },
+                "password": { "type": "string", "example": "123456" },
+                "remember": { "type": "boolean", "default": false }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "登录成功" }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "operationId": "get_users_swagger",
+        "summary": "获取用户列表(Swagger)",
+        "tags": ["users"],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": true,
+            "type": "integer",
+            "default": 1
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "default": 20
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": ["active", "inactive", "pending"],
+            "default": "active"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "type": "string",
+            "default": "auto-gen-id"
+          }
+        ],
+        "responses": {
+          "200": { "description": "获取成功" }
+        }
+      },
+      "post": {
+        "operationId": "create_user_swagger",
+        "summary": "创建用户(Swagger formData)",
+        "tags": ["users"],
+        "consumes": ["application/x-www-form-urlencoded"],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "email",
+            "in": "formData",
+            "required": true,
+            "type": "string",
+            "format": "email"
+          },
+          {
+            "name": "role",
+            "in": "formData",
+            "required": true,
+            "type": "string",
+            "enum": ["admin", "user", "guest"]
+          },
+          {
+            "name": "age",
+            "in": "formData",
+            "required": false,
+            "type": "integer",
+            "default": 18
+          }
+        ],
+        "responses": {
+          "201": { "description": "创建成功" }
+        }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "operationId": "get_user_swagger",
+        "summary": "获取用户详情(Swagger)",
+        "tags": ["users"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": { "description": "获取成功" }
+        }
+      }
+    }
+  }
+}

@@ -314,10 +314,35 @@ def run_assertions(
             )
         else:
             results.append(AssertionResult(True, f"header {h.name} ok"))
-    if isinstance(response_body, (dict, list)):
-        for jp in assertions.json_paths:
+    is_json_response = isinstance(response_body, (dict, list))
+    json_paths = assertions.json_paths
+    json_schema = assertions.json_schema
+    if is_json_response:
+        for jp in json_paths:
             results.append(_assert_json_path(jp, response_body))
-        results.append(_assert_json_schema(assertions.json_schema, response_body))
+        results.append(_assert_json_schema(json_schema, response_body))
+    else:
+        if json_paths:
+            for jp in json_paths:
+                results.append(
+                    AssertionResult(
+                        False,
+                        f"json path {jp.path} cannot be checked: response is not JSON",
+                        expected="JSON response",
+                        actual=type(response_body).__name__,
+                    )
+                )
+        if json_schema is not None:
+            results.append(
+                AssertionResult(
+                    False,
+                    "json schema validation failed: response is not JSON",
+                    expected="JSON response",
+                    actual=type(response_body).__name__
+                    if not isinstance(response_body, str)
+                    else (response_body[:200] + "..." if len(response_body) > 200 else response_body),
+                )
+            )
     return results
 
 
@@ -600,6 +625,21 @@ def save_run_result(stats: ExecutionStats, path: str | Path) -> None:
                 "passed": r.passed,
                 "failed": r.failed,
                 "retries": r.retries,
+                "error_message": r.error_message,
+                "request_body": r.request_body,
+                "response_body": r.response_body,
+                "warning": r.warning,
+                "compared_status": r.compared_status,
+                "extracted": r.extracted,
+                "assertion_results": [
+                    {
+                        "passed": a.passed,
+                        "message": a.message,
+                        "expected": a.expected,
+                        "actual": a.actual,
+                    }
+                    for a in r.assertion_results
+                ],
             }
             for r in stats.results
         ],
